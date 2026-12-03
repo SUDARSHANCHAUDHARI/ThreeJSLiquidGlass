@@ -1,10 +1,18 @@
 # ThreeJSLiquidGlass
 
+**Live demo:** https://liquidglass.sudarshantechlabs.com
+
 ![License: MIT](https://img.shields.io/badge/license-MIT-green) ![three.js r170](https://img.shields.io/badge/three.js-r170-black) ![WebGL](https://img.shields.io/badge/platform-WebGL-blue)
 
 > A wobbling blob of glass with a soap-bubble sheen that you pull around with your pointer, rendered live with three.js.
 
 ThreeJSLiquidGlass is a single-page WebGL piece. A drop of clear, iridescent glass floats in a warm, bright room in front of soft coloured shapes. It leans after your pointer like water on a spring, bulges toward it, and ripples when you click.
+
+## Screenshots
+
+![ThreeJSLiquidGlass screenshot 1](screenshots/screenshot-1.jpg)
+![ThreeJSLiquidGlass screenshot 2](screenshots/screenshot-2.jpg)
+![ThreeJSLiquidGlass screenshot 3](screenshots/screenshot-3.jpg)
 
 ## Overview
 
@@ -52,6 +60,22 @@ Requirements: a current browser with WebGL 2, an internet connection, and a stat
 - Font: Figtree from Google Fonts
 - HDRI and textures in `textures/`: [Warm Restaurant](https://polyhaven.com/a/warm_restaurant) and [Beige Wall 001](https://polyhaven.com/a/beige_wall_001) from [Poly Haven](https://polyhaven.com/) (CC0)
 - Node checks in `checks/` run against three.js r170 (MIT), fetched into `checks/vendor/` and not committed
+
+## Deployment
+
+Deployed to **Cloudflare Pages**, connected to this GitHub repo, at
+**https://liquidglass.sudarshantechlabs.com**. Every push to `main` deploys automatically.
+
+| Setting | Value |
+| --- | --- |
+| Production branch | `main` |
+| Framework preset | None |
+| Build command | (empty, there is no build) |
+| Build output directory | `/` |
+
+`_headers` adds the security headers. There is no `_redirects`: it is one page with no routes.
+
+**Visit counter.** `functions/api/visits.js` is a Cloudflare Pages Function at `/api/visits` (GET reads, POST adds one). The page counts one visit per browser per day and shows the total in the bottom-right corner. The count is stored in the shared D1 database `sudarshantechlabs-visits`, bound to the Pages project as `DB`, in the row `liquidglass`; the table creates itself. Without the binding, or on a local server, the counter simply stays hidden.
 
 ## License
 
