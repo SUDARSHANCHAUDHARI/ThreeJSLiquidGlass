@@ -51,7 +51,7 @@ node pull-check.mjs --control   # control, exit 1: the old lerp, whose worst fra
 
 `pull-check.mjs` mirrors the three lines of the frame loop that turn `uPull`, because they need three.js and cannot be cut out of the page; it pins those exact lines and fails if they change. It runs the page's own `blobDetail` from the maths block.
 
-A shader compile error does not show up in these checks. It only appears in the browser console, so serve the folder (`python3 -m http.server`) and ask the owner to confirm the render. Do not use browser automation, screenshots, recordings or traces unless the project owner explicitly authorizes that exact action in the current request.
+A shader compile error does not show up in these checks. It only appears in the browser console, so serve the folder (`python3 -m http.server -b 127.0.0.1`) and ask the owner to confirm the render. The bind address is not optional: `http.server` listens on every interface by default and serves dot-directories, so without it anyone on the same network can read the whole repository folder, generated local state and caches included. Do not use browser automation, screenshots, recordings or traces unless the project owner explicitly authorizes that exact action in the current request.
 
 ## Repository safety
 
