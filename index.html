@@ -95,6 +95,18 @@ function envToWorld(d, turn) {
 // while a phone stops paying for detail it cannot resolve. The blob's pixel radius is simply
 // 0.24 * the shorter screen side in device pixels, because blobSize is 0.24 of the shorter view extent
 // and the view's height in world units does not depend on the aspect ratio -- the two conversions cancel.
+//
+// But do not read that as "the silhouette is what decides the look", and do not use it to argue the
+// desktop down from 64. It was argued once and the argument does not hold. The reference screen's
+// facet error at detail 64 is 0.019 px, which is 26x finer than the half-pixel threshold normally
+// called "enough": on a silhouette basis every screen could sit at detail 13, below DETAIL_MIN, and
+// the noise would visibly flatten. The silhouette is only the term that happens to be *measurable*
+// here. What detail actually buys is samples per noise feature -- the finest term, snoise(n * 2.6),
+// has features about 1/2.6 rad wide -- and the shading does not enter into it at all, because the
+// normal is a finite difference at a fixed 0.01 offset (see the beginnormal_vertex hook) and so does
+// not coarsen with detail. DETAIL_MIN is that sampling floor, and 64 is the approved look; neither is
+// derived from the silhouette. checks/pull-check.mjs asserts the silhouette is not the binding
+// criterion, and fails if that ever stops being true.
 const ICOSA_EDGE = Math.acos(1 / Math.sqrt(5));   // 1.1071 rad, the angle an icosahedron edge subtends
 const DETAIL_MAX = 64;             // the approved look's detail, and the cap: nothing is ever made finer
 const DETAIL_MIN = 16;             // floor; the finest noise term is snoise(n * 2.6), which needs about 6
