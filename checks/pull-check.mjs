@@ -13,8 +13,10 @@
 //     walks a pointer across the centre and measures both the length and the worst one-frame turn.
 //  2. The same walk with the page's real update -- a quaternion turn -- must keep the vector unit length
 //     and must turn no faster at the crossing than the easing turns it elsewhere.
-//  3. The page's own blobDetail must never exceed the approved 64, must stay above the noise's Nyquist
-//     floor, and must give every screen a silhouette error no worse than the reference screen's.
+//  3. The page's own blobDetail must never exceed the approved 64, must stay above the Nyquist floor of
+//     the finest displacement feature the shader asks for -- read off the shader, not typed here -- and
+//     must give every screen a silhouette error no worse than the reference screen's. It also pins which
+//     of those two criteria binds: the silhouette does not, and a comment that says it does is wrong.
 //
 // Both halves use the page's own code: `blobDetail` comes from the maths block, and the frame update is
 // mirrored here because it is three.js-dependent and cannot be cut out -- so the check pins the exact
@@ -115,7 +117,50 @@ const sagPx = (shortSidePx, detail) => {
   return radiusPx * (1 - Math.cos(a / 2));
 };
 const refSag = sagPx(DETAIL_REF_PX, DETAIL_MAX);
-console.log(`\nreference: ${DETAIL_REF_PX}px short side at detail ${DETAIL_MAX} -> facet error ${refSag.toFixed(4)} px`);
+
+/* The finest feature the mesh has to reconstruct, read off the shader rather than typed here, so a
+   change to the displacement's frequencies fails this check instead of passing unnoticed.
+   snoise(n * f) has features about 1/f rad of arc wide, since n is a unit vector so arc length and
+   noise-input distance are the same. sin(ang * w) has period 2*pi/w rad. */
+/* Read from the body of liquid() only, never from the whole page: the comments in index.html and the
+   ones here both spell out "snoise(n * 2.6)", and a scan over the whole file would find its own
+   explanation and call that a shader term. */
+const liquidStart = src.indexOf('vec3 liquid(vec3 p) {');
+assert.ok(liquidStart > 0, 'the shader no longer declares `vec3 liquid(vec3 p)`, which this check reads');
+const liquidBody = src.slice(liquidStart, src.indexOf('\n  }', liquidStart))
+  .split('\n').filter((l) => !l.trim().startsWith('//')).join('\n');
+const noiseFreqs = [...liquidBody.matchAll(/snoise\(n \* ([\d.]+)/g)].map((m) => Number(m[1]));
+assert.equal(noiseFreqs.length, 2, `expected liquid()'s two snoise(n * f) terms, found ${noiseFreqs.length}`);
+const ripple = liquidBody.match(/sin\(ang \* ([\d.]+)/);
+assert.ok(ripple, "the shader's click ripple sin(ang * w) is not where this check reads its frequency");
+const periods = [...noiseFreqs.map((f) => 1 / f), (2 * Math.PI) / Number(ripple[1])];
+const finestPeriod = Math.min(...periods);
+const samplesPerPeriod = (detail) => (detail * finestPeriod) / ICOSA_EDGE;
+
+console.log(`\nfinest displacement feature: ${finestPeriod.toFixed(4)} rad`
+  + ` (snoise frequencies ${noiseFreqs.join(', ')}; ripple sin(ang * ${ripple[1]}))`);
+console.log(`reference: ${DETAIL_REF_PX}px short side at detail ${DETAIL_MAX} -> facet error ${refSag.toFixed(4)} px,`
+  + ` ${samplesPerPeriod(DETAIL_MAX).toFixed(1)} samples per feature`);
+/* Which of the two criteria actually binds, stated rather than assumed -- because it was assumed once.
+   The reference screen's facet error is 0.019 px, 26x finer than the half-pixel threshold that would
+   normally be called "enough". Scaling the ladder by silhouette alone would therefore license a detail
+   of about 13 on every screen, below DETAIL_MIN. The silhouette is not what bounds the look: the blob's
+   shape is a noise displacement, and the vertex normal is a finite difference at a FIXED 0.01 offset
+   (see the beginnormal_vertex hook), so it does not get coarser with detail either. What detail really
+   buys is samples per noise feature, and that is what DETAIL_MIN encodes. */
+const refHalfPixelDetail = (() => {
+  for (let d = 2; d <= DETAIL_MAX; d++) if (sagPx(DETAIL_REF_PX, d) < 0.5) return d;
+  return DETAIL_MAX;
+})();
+assert.ok(
+  refHalfPixelDetail < DETAIL_MIN,
+  `a half-pixel silhouette on the reference screen now needs detail ${refHalfPixelDetail}, at or above the`
+  + ` floor ${DETAIL_MIN} -- the silhouette has become the binding criterion and the comments that say`
+  + ' otherwise need rewriting',
+);
+console.log(`silhouette is not the binding criterion: half a pixel on the reference screen needs only detail`
+  + ` ${refHalfPixelDetail}, below the floor ${DETAIL_MIN}; the floor is set by samples per noise feature`
+  + ` (${samplesPerPeriod(DETAIL_MIN).toFixed(1)} at the floor, against Nyquist's 2)`);
 
 const screens = [
   ['small phone 360x640 dpr 2', 720],
@@ -132,13 +177,15 @@ for (const [name, px] of screens) {
   const s = sagPx(px, d);
   assert.ok(d <= DETAIL_MAX, `${name}: detail ${d} is finer than the approved ${DETAIL_MAX}`);
   assert.ok(d >= DETAIL_MIN, `${name}: detail ${d} is below the floor ${DETAIL_MIN}`);
-  // Nyquist for the finest noise term, snoise(n * 2.6): features are about 1/2.6 rad of arc wide.
-  assert.ok(ICOSA_EDGE / d <= 1 / 2.6 / 2, `${name}: detail ${d} samples the 2.6-frequency noise too coarsely to resolve it`);
+  // Nyquist on the finest feature the shader actually asks for, read above from the shader itself.
+  const spp = samplesPerPeriod(d);
+  assert.ok(spp >= 2, `${name}: detail ${d} gives ${spp.toFixed(2)} samples per ${finestPeriod.toFixed(4)} rad feature, below Nyquist`);
   // No screen may be worse than the reference, except where the cap already holds it there.
   if (d < DETAIL_MAX) {
     assert.ok(s <= refSag + 1e-9, `${name}: facet error ${s.toFixed(4)} px is worse than the reference's ${refSag.toFixed(4)} px`);
   }
-  console.log(`  ${name.padEnd(26)} detail ${String(d).padStart(2)}  ${String(tris).padStart(6)} triangles  facet error ${s.toFixed(4)} px`);
+  console.log(`  ${name.padEnd(26)} detail ${String(d).padStart(2)}  ${String(tris).padStart(6)} triangles`
+    + `  facet error ${s.toFixed(4)} px  ${spp.toFixed(1)} samples/feature`);
 }
 const before = 20 * DETAIL_MAX * DETAIL_MAX;
 const after = 20 * blobDetail(1170) ** 2;
