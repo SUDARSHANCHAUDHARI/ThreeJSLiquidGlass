@@ -12,6 +12,7 @@ ThreeJSLiquidGlass is a single static page, `index.html`, with no build step. It
 - Light comes from `textures/warm_restaurant_1k.hdr.b64.txt` (Poly Haven, CC0): the page fetches the base64 text, decodes it, loads it with `RGBELoader` from a blob URL, and sets it as `scene.environment` with `EquirectangularReflectionMapping`. Do not go back to `RoomEnvironment`.
 - `ENV_TURN` (`scene.environmentRotation.y`) puts the photo's brightest window front-right of the camera. The `DirectionalLight` is placed at `envToWorld(WINDOW, ENV_TURN)`, so it stays on that window if the turn changes.
 - The wall uses `textures/beige_wall_001_diff_2k.jpg` (sRGB), `textures/beige_wall_001_nor_gl_1k.jpg` and `textures/beige_wall_001_rough_1k.jpg` (both linear), repeated by `plasterRepeat()` so one tile is `PLASTER_TILE` units on every screen. `textures/` holds exactly these four files.
+- Shadow softness comes from `PCFSoftShadowMap`'s own fixed one-texel kernel. Do not set `shadow.radius` on the key light: r170 ignores it under that filter. Widening the shadows means changing `shadowMap.type`, which changes every shadow edge in the scene.
 - The block between `maths:start` and `maths:end` stays plain JavaScript with no three.js, so `checks/maths-check.mjs` can run it on its own.
 - `prefers-reduced-motion` stops the noise swell and the shape drift.
 - When WebGL is unavailable, the page shows the `#nogl` message instead of a blank screen.
@@ -59,5 +60,5 @@ Found by reading the code on 2026-11-12; nothing has been fixed. Parked until th
 
 - No flicker found.
 - Low: the bulge can snap for a frame when the pointer crosses its centre; `IcosahedronGeometry(1, 64)` (~84k triangles) is heavy on phones.
-- Low (verified): `shadow.radius` does nothing with `PCFSoftShadowMap` in r170; the soft branch never reads `shadowRadius`.
+- ~~Low (verified): `shadow.radius` does nothing with `PCFSoftShadowMap` in r170; the soft branch never reads `shadowRadius`.~~ **Fixed 2026-12-04.** Confirmed in the r170 shader: `getShadow`'s `SHADOWMAP_TYPE_PCF_SOFT` branch uses a bare `texelSize` and never reads `shadowRadius`, which appears only in the `SHADOWMAP_TYPE_PCF` branch. The dead line was deleted and a comment left in its place.
 - Low: `RGBELoader().load` has no onError, so a failed HDR shows no message and the blob URL is never revoked.

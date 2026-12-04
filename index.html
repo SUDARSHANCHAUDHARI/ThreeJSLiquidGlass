@@ -141,7 +141,10 @@ key.shadow.camera.right = key.shadow.camera.top = 5;
 key.shadow.camera.near = 1;
 key.shadow.camera.far = 25;
 key.shadow.bias = -0.0004;
-key.shadow.radius = 6;
+/* No shadow.radius here. With PCFSoftShadowMap, r170's getShadow samples a fixed one-texel kernel and
+   never reads shadowRadius -- only the PCF branch and point lights do -- so setting it did nothing at
+   all. Widening these shadows means switching shadowMap.type to PCFShadowMap, which changes every
+   shadow edge in the scene; that is the owner's call, not a silent change. */
 scene.add(key);
 
 /* ---------- behind the glass: a photographed plaster wall and soft coloured shapes ----------
