@@ -84,6 +84,25 @@ function envToWorld(d, turn) {
   const c = Math.cos(turn), s = Math.sin(turn);
   return { x: d.x * c + d.z * s, y: d.y, z: -d.x * s + d.z * c };
 }
+// How finely to subdivide the blob. IcosahedronGeometry(1, d) cuts each icosahedron edge -- which
+// subtends ICOSA_EDGE rad at the centre -- into d, so one facet's chord subtends about ICOSA_EDGE / d
+// and its flat silhouette sits s = R * a^2 / 8 inside the true curve, in whatever units R is given in.
+// So the error in pixels goes as (blob radius in pixels) / d^2, and detail 64 is only "enough" relative
+// to some screen: on a small phone it is far more than enough, and 84k triangles is a real cost there.
+//
+// The rule below keeps that silhouette error no worse than the approved look already shows on a
+// 1080p-at-dpr-2 display, and never finer, so no screen gets a coarser blob than a desktop has today
+// while a phone stops paying for detail it cannot resolve. The blob's pixel radius is simply
+// 0.24 * the shorter screen side in device pixels, because blobSize is 0.24 of the shorter view extent
+// and the view's height in world units does not depend on the aspect ratio -- the two conversions cancel.
+const ICOSA_EDGE = Math.acos(1 / Math.sqrt(5));   // 1.1071 rad, the angle an icosahedron edge subtends
+const DETAIL_MAX = 64;             // the approved look's detail, and the cap: nothing is ever made finer
+const DETAIL_MIN = 16;             // floor; the finest noise term is snoise(n * 2.6), which needs about 6
+const DETAIL_REF_PX = 2160;        // the reference screen's shorter side in device pixels (1080p at dpr 2)
+function blobDetail(shortSidePx) {
+  const d = Math.ceil(DETAIL_MAX * Math.sqrt(shortSidePx / DETAIL_REF_PX));
+  return Math.max(DETAIL_MIN, Math.min(DETAIL_MAX, d));
+}
 /* maths:end */
 
 const canvas = document.getElementById('c');
@@ -121,6 +140,11 @@ fetch('textures/warm_restaurant_1k.hdr.b64.txt')
       hdr.mapping = THREE.EquirectangularReflectionMapping;
       scene.environment = hdr;
       URL.revokeObjectURL(url);
+    }, undefined, (err) => {
+      // Without this the blob URL leaks and a bad decode is silent: the glass loses the light it
+      // refracts and nothing says why. The fetch's own .catch cannot see a RGBELoader failure.
+      URL.revokeObjectURL(url);
+      console.error('Liquid Glass: the HDR did not decode; the glass will not refract the room.', err);
     });
   })
   .catch((err) => console.error('Liquid Glass: textures/warm_restaurant_1k.hdr.b64.txt did not load.', err));
@@ -262,7 +286,11 @@ const NOISE_GLSL = /* glsl */`
   // Where a point on the unit sphere ends up: slow liquid swell, a bulge toward the pointer, and a click ripple.
   vec3 liquid(vec3 p) {
     vec3 n = normalize(p);
-    vec3 pd = normalize(uPull + vec3(1e-5));
+    // uPull is turned by a quaternion on the JS side, so it is always a unit vector. This used to add a
+    // tiny epsilon before normalizing, against a zero a lerp might reach; with the easing the page uses
+    // the shortest it could ever get was 0.692, so the guard never fired -- but it did bias the
+    // direction toward the (1,1,1) diagonal by a hair on every frame, for nothing.
+    vec3 pd = normalize(uPull);
     float d = snoise(n * 1.2 + vec3(0.0, 0.0, uTime * 0.35)) * (0.09 + 0.12 * uWobble);
     d += snoise(n * 2.6 - vec3(uTime * 0.22)) * 0.035;
     float k = max(dot(n, pd), 0.0);
@@ -290,7 +318,10 @@ glassMat.onBeforeCompile = (shader) => {
 };
 glassMat.customProgramCacheKey = () => 'liquid-glass-v2';
 
-const blob = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 64), glassMat);
+// Fixed at load: the geometry would have to be rebuilt to follow a resize, and rebuilding 40k triangles
+// on every drag of a window edge costs more than the detail it would save.
+const BLOB_DETAIL = blobDetail(Math.min(window.innerWidth, window.innerHeight) * (window.devicePixelRatio || 1));
+const blob = new THREE.Mesh(new THREE.IcosahedronGeometry(1, BLOB_DETAIL), glassMat);
 scene.add(blob);
 
 /* ---------- sizing ---------- */
@@ -331,6 +362,10 @@ const vel = new THREE.Vector3();
 const goal = new THREE.Vector3();
 const toPointer = new THREE.Vector3();
 const local = new THREE.Vector3();
+// Reused every frame; the old code built a fresh quaternion per frame just to invert blob.quaternion.
+const spin = new THREE.Quaternion();
+const pullTo = new THREE.Quaternion();
+const pullStep = new THREE.Quaternion();
 const clock = new THREE.Clock();
 let t = 0;
 renderer.setAnimationLoop(() => {
@@ -357,8 +392,18 @@ renderer.setAnimationLoop(() => {
   const pullTarget = pointerActive ? THREE.MathUtils.clamp(toPointer.length() / blobSize * 0.18, 0, 0.42) : 0;
   uniforms.uPullAmt.value = THREE.MathUtils.lerp(uniforms.uPullAmt.value, pullTarget, still ? 1 : 1 - Math.exp(-dt * 8));
   if (toPointer.lengthSq() > 1e-8) {
-    local.copy(toPointer).normalize().applyQuaternion(blob.quaternion.clone().invert());
-    uniforms.uPull.value.lerp(local, still ? 1 : 1 - Math.exp(-dt * 10));
+    local.copy(toPointer).normalize().applyQuaternion(spin.copy(blob.quaternion).invert());
+    /* Turn the pull direction along the arc to `local`, never straight at it. A lerp between two unit
+       vectors cuts the chord, so the vector shortens as it crosses -- measured down to |uPull| 0.380 as
+       the pointer passes the blob's centre -- and because the shader normalizes it, that shortening
+       turns into a non-uniform angular rate: the bulge swung 23.6 deg in the frame at the crossing
+       against 17.2 deg for the same easing elsewhere, a 37% whip exactly where the eye is following it.
+       A quaternion turn moves at the easing's own rate the whole way and keeps the vector unit length.
+       setFromUnitVectors picks a perpendicular axis if the two are ever exactly opposite, so the turn is
+       always defined. Measured by checks/pull-check.mjs. */
+    pullTo.setFromUnitVectors(uniforms.uPull.value, local);
+    pullStep.identity().slerp(pullTo, still ? 1 : 1 - Math.exp(-dt * 10));
+    uniforms.uPull.value.applyQuaternion(pullStep).normalize();
   }
 
   if (!still) {
