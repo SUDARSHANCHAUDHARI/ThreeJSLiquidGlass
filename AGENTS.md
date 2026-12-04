@@ -14,6 +14,8 @@ ThreeJSLiquidGlass is a single static page, `index.html`, with no build step. It
 - The wall uses `textures/beige_wall_001_diff_2k.jpg` (sRGB), `textures/beige_wall_001_nor_gl_1k.jpg` and `textures/beige_wall_001_rough_1k.jpg` (both linear), repeated by `plasterRepeat()` so one tile is `PLASTER_TILE` units on every screen. `textures/` holds exactly these four files.
 - Shadow softness comes from `PCFSoftShadowMap`'s own fixed one-texel kernel. Do not set `shadow.radius` on the key light: r170 ignores it under that filter. Widening the shadows means changing `shadowMap.type`, which changes every shadow edge in the scene.
 - The block between `maths:start` and `maths:end` stays plain JavaScript with no three.js, so `checks/maths-check.mjs` can run it on its own.
+- The pull direction (`uPull`) is turned by a quaternion, never lerped. A lerp between unit vectors shortens the vector mid-turn, and because the shader normalizes it that becomes extra angular speed just as the pointer crosses the blob's centre. The shader must normalize `uPull` with no epsilon added: it is always unit length, and the epsilon only biased it toward the (1,1,1) diagonal.
+- The blob's subdivision comes from `blobDetail`, not a constant. `DETAIL_MAX` (64) is the approved look and the cap — nothing is ever made finer — and smaller screens get less, chosen so the facet silhouette error in pixels never exceeds what 1080p-at-dpr-2 already shows. A phone therefore drops from 81,920 to 46,080 triangles with a *finer* silhouette than that desktop has. The detail is fixed at load, because rebuilding the geometry on every resize costs more than it saves.
 - `prefers-reduced-motion` stops the noise swell and the shape drift.
 - When WebGL is unavailable, the page shows the `#nogl` message instead of a blank screen.
 - This is one of six ThreeJS glass pieces. Keep its warm, bright look distinct from the others.
@@ -42,7 +44,11 @@ node hdr-check.mjs ../textures/warm_restaurant_1k.hdr.b64.txt vendor/warm_restau
 node hdr-check.mjs ../textures/warm_restaurant_1k.hdr.b64.txt ../textures/warm_restaurant_1k.hdr.b64.txt   # control, exit 1: wrong original
 node maths-check.mjs ../index.html             # exit 0
 node maths-check.mjs ../index.html --control   # control, exit 1: room turned the wrong way
+node pull-check.mjs             # exit 0: the pull direction stays unit length and turns at the easing's rate across the centre; the detail rule beats the reference screen on every size
+node pull-check.mjs --control   # control, exit 1: the old lerp, whose worst frame turns 23.6 deg against 17.2
 ```
+
+`pull-check.mjs` mirrors the three lines of the frame loop that turn `uPull`, because they need three.js and cannot be cut out of the page; it pins those exact lines and fails if they change. It runs the page's own `blobDetail` from the maths block.
 
 A shader compile error does not show up in these checks. It only appears in the browser console, so serve the folder (`python3 -m http.server`) and ask the owner to confirm the render. Do not use browser automation, screenshots, recordings or traces unless the project owner explicitly authorizes that exact action in the current request.
 
@@ -59,6 +65,6 @@ A shader compile error does not show up in these checks. It only appears in the 
 Found by reading the code on 2026-11-12; nothing has been fixed. Parked until the owner finishes his manual test. Fix only what he confirms on screen. "Verified" means checked in the code and r170 source; the rest are reviewer findings or suspicions not yet seen in a browser.
 
 - No flicker found.
-- Low: the bulge can snap for a frame when the pointer crosses its centre; `IcosahedronGeometry(1, 64)` (~84k triangles) is heavy on phones.
+- ~~Low: the bulge can snap for a frame when the pointer crosses its centre; `IcosahedronGeometry(1, 64)` (~84k triangles) is heavy on phones.~~ **Both fixed 2026-12-04, and the first finding's mechanism was wrong.** There was no snap to a diagonal: the claim was that the lerp reaches zero and the shader's epsilon guard then points the bulge at (1,1,1), but the easing is `1 - exp(-dt * 10)` ≈ 0.154 a frame, so even an instant flip leaves `|uPull|` at `1 - 2a` = 0.692 and a gradual crossing bottoms out at 0.380 — the guard could never fire. The real defect was the turn **rate**: a lerp cuts the chord, so the vector shortens mid-turn, and since the shader normalizes it that shortening becomes angular speed — 23.6° in the frame at the crossing against 17.2° for the same easing elsewhere, a 37% whip. The pull direction is now turned by a quaternion, so the rate is the easing's throughout and the vector stays unit length; the epsilon is gone. Covered by `checks/pull-check.mjs`, with `--control`.
 - ~~Low (verified): `shadow.radius` does nothing with `PCFSoftShadowMap` in r170; the soft branch never reads `shadowRadius`.~~ **Fixed 2026-12-04.** Confirmed in the r170 shader: `getShadow`'s `SHADOWMAP_TYPE_PCF_SOFT` branch uses a bare `texelSize` and never reads `shadowRadius`, which appears only in the `SHADOWMAP_TYPE_PCF` branch. The dead line was deleted and a comment left in its place.
-- Low: `RGBELoader().load` has no onError, so a failed HDR shows no message and the blob URL is never revoked.
+- ~~Low: `RGBELoader().load` has no onError, so a failed HDR shows no message and the blob URL is never revoked.~~ **Fixed 2026-12-04.** The fetch's own `.catch` cannot see a loader failure, so a bad decode was silent and the blob URL leaked. The handler revokes the URL and says the glass will not refract the room.
