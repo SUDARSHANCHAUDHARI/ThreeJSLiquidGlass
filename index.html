@@ -46,6 +46,8 @@ canvas:active { cursor: grabbing; }
 }
 .visits { right: 16px; bottom: 16px; }
 @media (max-width: 520px) { .visits { font-size: .7rem; padding: 4px 10px; } }
+/* On a phone the centred hint reaches the counter in the corner, so it sits above it. */
+@media (max-width: 520px) { .hint { bottom: calc(52px + env(safe-area-inset-bottom, 0px)); } }
 </style>
 </head>
 <body>
