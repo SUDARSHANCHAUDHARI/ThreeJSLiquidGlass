@@ -6,6 +6,7 @@ ThreeJSLiquidGlass is a single static page, `index.html`, with no build step. It
 
 ## Behavior contracts
 
+- Owner approval of the current page is pending. Change the look only when the project owner asks, one part at a time.
 - Everything behind the glass stays opaque. three.js's transmission pass only sees opaque objects, so a transparent backdrop makes the glass look empty.
 - The blob follows the pointer on a spring, bulges toward it, and ripples on click.
 - The vertex shader hook replaces exactly `#include <beginnormal_vertex>` and `#include <begin_vertex>`. If three.js is upgraded, check both chunks still exist.
@@ -67,7 +68,7 @@ A shader compile error does not show up in these checks. It only appears in the 
 
 ## Open code-review findings (2026-11-12)
 
-Found by reading the code on 2026-11-12; nothing has been fixed. Parked until the owner finishes his manual test. Fix only what he confirms on screen. "Verified" means checked in the code and r170 source; the rest are reviewer findings or suspicions not yet seen in a browser.
+Found by reading the code on 2026-11-12. The struck-through items were fixed on 2026-12-04 and their fixes were confirmed still present in the code on 2026-12-23; no item is open. Nothing here has been confirmed on screen by the owner. Fix only what he confirms on screen. "Verified" means checked in the code and r170 source; the rest are reviewer findings or suspicions not yet seen in a browser.
 
 - No flicker found.
 - ~~Low: the bulge can snap for a frame when the pointer crosses its centre; `IcosahedronGeometry(1, 64)` (~84k triangles) is heavy on phones.~~ **Both fixed 2026-12-04, and the first finding's mechanism was wrong.** There was no snap to a diagonal: the claim was that the lerp reaches zero and the shader's epsilon guard then points the bulge at (1,1,1), but the easing is `1 - exp(-dt * 10)` ≈ 0.154 a frame, so even an instant flip leaves `|uPull|` at `1 - 2a` = 0.692 and a gradual crossing bottoms out at 0.380 — the guard could never fire. The real defect was the turn **rate**: a lerp cuts the chord, so the vector shortens mid-turn, and since the shader normalizes it that shortening becomes angular speed — 23.6° in the frame at the crossing against 17.2° for the same easing elsewhere, a 37% whip. The pull direction is now turned by a quaternion, so the rate is the easing's throughout and the vector stays unit length; the epsilon is gone. Covered by `checks/pull-check.mjs`, with `--control`.
