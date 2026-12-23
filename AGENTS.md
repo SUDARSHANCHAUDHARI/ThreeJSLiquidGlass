@@ -6,7 +6,7 @@ ThreeJSLiquidGlass is a single static page, `index.html`, with no build step. It
 
 ## Behavior contracts
 
-- Owner approval of the current page is pending. Change the look only when the project owner asks, one part at a time.
+- The owner approved the current look on 2026-12-23. Change the look only when the project owner asks, one part at a time.
 - Everything behind the glass stays opaque. three.js's transmission pass only sees opaque objects, so a transparent backdrop makes the glass look empty.
 - The blob follows the pointer on a spring, bulges toward it, and ripples on click.
 - The vertex shader hook replaces exactly `#include <beginnormal_vertex>` and `#include <begin_vertex>`. If three.js is upgraded, check both chunks still exist.
